@@ -1,0 +1,32 @@
+package monotime
+
+import (
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+var movgooPreciseNow = performanceCounterClock()
+
+func performanceCounterClock() func() Time {
+	kernel := windows.NewLazySystemDLL("kernel32.dll")
+	frequency := kernel.NewProc("QueryPerformanceFrequency")
+	counter := kernel.NewProc("QueryPerformanceCounter")
+	var hz, origin int64
+	if ok, _, err := frequency.Call(uintptr(unsafe.Pointer(&hz))); ok == 0 || hz <= 0 {
+		panic("QueryPerformanceFrequency: " + err.Error())
+	}
+	if ok, _, err := counter.Call(uintptr(unsafe.Pointer(&origin))); ok == 0 {
+		panic("QueryPerformanceCounter: " + err.Error())
+	}
+	base := Time(time.Since(start))
+	return func() Time {
+		var ticks int64
+		if ok, _, err := counter.Call(uintptr(unsafe.Pointer(&ticks))); ok == 0 {
+			panic("QueryPerformanceCounter: " + err.Error())
+		}
+		delta := ticks - origin
+		return base + Time(delta/hz)*Time(time.Second) + Time(delta%hz)*Time(time.Second)/Time(hz)
+	}
+}

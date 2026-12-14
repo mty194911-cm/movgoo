@@ -1,0 +1,28 @@
+package http3
+
+import (
+	"context"
+
+	"github.com/quic-go/quic-go/quicvarint"
+)
+
+func (s *Stream) MovgooDatagramBudget() int {
+	return max(0, s.conn.conn.MovgooDatagramBudget()-int(quicvarint.Len(uint64(s.StreamID()/4))))
+}
+
+func (s *RequestStream) MovgooDatagramBudget() int {
+	return s.str.MovgooDatagramBudget()
+}
+
+func (s *Stream) MovgooTryDatagram(payload []byte) error {
+	if err := context.Cause(s.Context()); err != nil {
+		return maybeReplaceError(err)
+	}
+	var buffer [8]byte
+	prefix := quicvarint.Append(buffer[:0], uint64(s.StreamID()/4))
+	return maybeReplaceError(s.conn.conn.MovgooTryDatagram(prefix, payload))
+}
+
+func (s *RequestStream) MovgooTryDatagram(payload []byte) error {
+	return s.str.MovgooTryDatagram(payload)
+}

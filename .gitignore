@@ -1,0 +1,6 @@
+# 隔离的 quic-go 副本与备用 modfile（patches/prepare-quic.*）
+/.quicgo/
+
+# 构建产物
+/bin/
+*.exe

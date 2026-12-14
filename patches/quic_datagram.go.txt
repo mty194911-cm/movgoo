@@ -1,0 +1,44 @@
+package quic
+
+import (
+	"github.com/quic-go/quic-go/internal/protocol"
+	"github.com/quic-go/quic-go/internal/wire"
+)
+
+// MovgooDatagramBudget includes the HTTP/3 context prefix. Consult the same
+// peer and path limits at planning time and again at queue admission.
+func (c *Conn) MovgooDatagramBudget() int {
+	params := c.peerParams.Load()
+	if params == nil || params.MaxDatagramFrameSize <= 1 {
+		return 0
+	}
+	frame := &wire.DatagramFrame{DataLenPresent: true}
+	limit := min(frame.MaxDataLen(params.MaxDatagramFrameSize, c.version), protocol.ByteCount(c.maxPayloadSizeEstimate.Load()))
+	return max(0, int(limit))
+}
+
+// MovgooTryDatagram queues at most one frame in the existing QUIC send queue.
+func (c *Conn) MovgooTryDatagram(prefix, payload []byte) error {
+	limit := c.MovgooDatagramBudget()
+	size := len(prefix) + len(payload)
+	if size > limit || limit == 0 {
+		return &DatagramTooLargeError{MaxDatagramPayloadSize: int64(limit)}
+	}
+	queue := c.datagramQueue
+	queue.sendMx.Lock()
+	select {
+	case <-queue.closed:
+		queue.sendMx.Unlock()
+		return queue.closeErr
+	default:
+	}
+	if queue.sendQueue.Len() >= maxDatagramSendQueueLen {
+		queue.sendMx.Unlock()
+		return ErrWouldBlock
+	}
+	frame := &wire.DatagramFrame{DataLenPresent: true, Data: append(append(make([]byte, 0, size), prefix...), payload...)}
+	queue.sendQueue.PushBack(frame)
+	queue.sendMx.Unlock()
+	queue.hasData()
+	return nil
+}
